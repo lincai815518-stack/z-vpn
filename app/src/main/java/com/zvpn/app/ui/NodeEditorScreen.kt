@@ -2,8 +2,13 @@ package com.zvpn.app.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -39,9 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,42 +57,50 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.zvpn.app.core.BatteryKeepAliveHelper
-import com.zvpn.app.core.WireGuardParser
-import com.zvpn.app.data.StoredProfile
+import com.zvpn.app.core.NodeParser
+import com.zvpn.app.model.NodeProtocol
+import com.zvpn.app.model.ParsedNodeConfig
+import com.zvpn.app.model.ProxyNode
 import com.zvpn.app.ui.theme.ZColors
 
+private enum class NodeInputType(val title: String) {
+    WIREGUARD("WireGuard 配置"),
+    SHARE_LINK("通用节点链接"),
+}
+
 @Composable
-fun ConfigScreen(
-    profile: StoredProfile,
+fun NodeEditorScreen(
+    editingNode: ProxyNode?,
     importedFileName: String?,
     importedConfText: String?,
     onConsumeImported: () -> Unit,
     onPickConfFile: () -> Unit,
-    onSave: (nodeName: String, rawConf: String) -> String?,
+    onSave: (nodeId: String?, nodeName: String, rawContent: String, isWireGuard: Boolean) -> String?,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val isEditing = editingNode != null
 
-    var nodeName by remember { mutableStateOf(profile.nodeName) }
-    var rawConf by remember { mutableStateOf(profile.rawConf) }
-    var saveError by remember { mutableStateOf<String?>(null) }
-    var isBatteryUnrestricted by remember {
-        mutableStateOf(BatteryKeepAliveHelper.isIgnoringBatteryOptimizations(context))
+    var inputType by remember(editingNode?.id) {
+        mutableStateOf(
+            if (editingNode != null && editingNode.protocol != NodeProtocol.WIREGUARD) {
+                NodeInputType.SHARE_LINK
+            } else {
+                NodeInputType.WIREGUARD
+            },
+        )
     }
+    var nodeName by remember(editingNode?.id) { mutableStateOf(editingNode?.name.orEmpty()) }
+    var rawContent by remember(editingNode?.id) { mutableStateOf(editingNode?.rawContent.orEmpty()) }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     // Apply file imported via Android Storage Access Framework
     if (importedConfText != null) {
-        rawConf = importedConfText
+        inputType = NodeInputType.WIREGUARD
+        rawContent = importedConfText
         saveError = null
         if (!importedFileName.isNullOrBlank()) {
-            val cleanName = importedFileName
-                .substringBeforeLast('.')
-                .trim()
+            val cleanName = importedFileName.substringBeforeLast('.').trim()
             if (cleanName.isNotEmpty()) {
                 nodeName = cleanName
             }
@@ -99,19 +108,14 @@ fun ConfigScreen(
         onConsumeImported()
     }
 
-    // Refresh battery optimization badge whenever user returns from system settings
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isBatteryUnrestricted = BatteryKeepAliveHelper.isIgnoringBatteryOptimizations(context)
-            }
+    val liveParseResult = remember(rawContent, inputType) {
+        if (rawContent.isBlank()) {
+            null
+        } else if (inputType == NodeInputType.WIREGUARD) {
+            NodeParser.parseWireGuard(rawContent)
+        } else {
+            NodeParser.parseShareLink(rawContent)
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val liveParseResult = remember(rawConf) {
-        if (rawConf.isBlank()) null else WireGuardParser.parse(rawConf)
     }
 
     Column(
@@ -137,7 +141,7 @@ fun ConfigScreen(
                 )
             }
             Text(
-                text = "节点配置",
+                text = if (isEditing) "编辑节点" else "添加节点",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = ZColors.TextPrimary,
@@ -151,10 +155,66 @@ fun ConfigScreen(
                 .padding(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Type Switcher (WireGuard vs Share Link)
+            if (!isEditing) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ZColors.Surface)
+                        .border(1.dp, ZColors.Border, RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    NodeInputType.entries.forEach { tab ->
+                        val selected = tab == inputType
+                        val bgColor by animateColorAsState(
+                            targetValue = if (selected) ZColors.Background else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "tabBg",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bgColor)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(1.dp, ZColors.Border, RoundedCornerShape(10.dp))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        if (inputType != tab) {
+                                            inputType = tab
+                                            rawContent = ""
+                                            saveError = null
+                                        }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = tab.title,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) ZColors.TextPrimary else ZColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Node Name Input
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "节点名称",
+                    text = "节点名称（留空则自动识别）",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = ZColors.TextPrimary,
@@ -164,7 +224,7 @@ fun ConfigScreen(
                     onValueChange = { nodeName = it },
                     singleLine = true,
                     placeholder = {
-                        Text("例如：日本 VPS / 香港节点", color = ZColors.TextMuted, fontSize = 14.sp)
+                        Text("例如：日本 VPS / 香港节点 / 新加坡", color = ZColors.TextMuted, fontSize = 14.sp)
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -180,18 +240,24 @@ fun ConfigScreen(
                 )
             }
 
-            // WireGuard .conf Input + Import/Paste actions
+            // Content Input (WireGuard .conf OR Share Link)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                Text(
+                    text = if (inputType == NodeInputType.WIREGUARD) {
+                        "WireGuard 配置（.conf）"
+                    } else {
+                        "通用节点链接"
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ZColors.TextPrimary,
+                )
+
+                if (inputType == NodeInputType.SHARE_LINK) {
                     Text(
-                        text = "WireGuard 配置（.conf）",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ZColors.TextPrimary,
+                        text = "支持直接粘贴 vless://、trojan://、ss://、hysteria2:// 单节点分享链接",
+                        fontSize = 12.5.sp,
+                        color = ZColors.TextSecondary,
                     )
                 }
 
@@ -199,23 +265,25 @@ fun ConfigScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = onPickConfFile,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, ZColors.Border),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = ZColors.Surface,
-                            contentColor = ZColors.TextPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("导入文件", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    if (inputType == NodeInputType.WIREGUARD) {
+                        OutlinedButton(
+                            onClick = onPickConfFile,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ZColors.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ZColors.Surface,
+                                contentColor = ZColors.TextPrimary,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("导入文件", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
 
                     OutlinedButton(
@@ -223,8 +291,20 @@ fun ConfigScreen(
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
                             if (!clipText.isNullOrBlank()) {
-                                rawConf = clipText
+                                val trimmed = clipText.trim()
+                                // Auto-switch tab if user pasted a share link while on WireGuard tab (only when adding)
+                                if (!isEditing && looksLikeShareLink(trimmed)) {
+                                    inputType = NodeInputType.SHARE_LINK
+                                }
+                                rawContent = trimmed
                                 saveError = null
+                                // Auto-fill node name from #remark if name box is currently empty
+                                if (nodeName.isBlank()) {
+                                    val autoName = NodeParser.parseAuto(trimmed).getOrNull()?.suggestedName
+                                    if (!autoName.isNullOrBlank()) {
+                                        nodeName = autoName
+                                    }
+                                }
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -241,13 +321,17 @@ fun ConfigScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("粘贴", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (inputType == NodeInputType.WIREGUARD) "粘贴" else "粘贴链接",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
 
-                    if (rawConf.isNotEmpty()) {
+                    if (rawContent.isNotEmpty()) {
                         OutlinedButton(
                             onClick = {
-                                rawConf = ""
+                                rawContent = ""
                                 saveError = null
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -270,12 +354,12 @@ fun ConfigScreen(
                 }
 
                 OutlinedTextField(
-                    value = rawConf,
+                    value = rawContent,
                     onValueChange = {
-                        rawConf = it
+                        rawContent = it
                         saveError = null
                     },
-                    minLines = 9,
+                    minLines = if (inputType == NodeInputType.WIREGUARD) 9 else 5,
                     maxLines = 14,
                     textStyle = TextStyle(
                         fontFamily = FontFamily.Monospace,
@@ -285,7 +369,11 @@ fun ConfigScreen(
                     ),
                     placeholder = {
                         Text(
-                            text = "[Interface]\nPrivateKey = ...\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = 1.2.3.4:51820\nAllowedIPs = 0.0.0.0/0, ::/0",
+                            text = if (inputType == NodeInputType.WIREGUARD) {
+                                "[Interface]\nPrivateKey = ...\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = 1.2.3.4:51820\nAllowedIPs = 0.0.0.0/0, ::/0"
+                            } else {
+                                "vless://uuid@example.com:443?security=reality&sni=...#日本节点\n或 trojan:// / ss:// / hysteria2:// 链接"
+                            },
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -303,7 +391,7 @@ fun ConfigScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Live parsed preview or validation message
+                // Live parsed preview or validation error
                 if (saveError != null) {
                     Text(
                         text = saveError!!,
@@ -313,6 +401,13 @@ fun ConfigScreen(
                 } else if (liveParseResult != null) {
                     val parsed = liveParseResult.getOrNull()
                     if (parsed != null) {
+                        val summary = when (parsed) {
+                            is ParsedNodeConfig.WireGuard ->
+                                "识别成功 · WireGuard · ${parsed.config.endpointDisplay} · MTU ${parsed.config.mtu}"
+
+                            is ParsedNodeConfig.Outbound ->
+                                "识别成功 · ${parsed.protocol.displayName} · ${parsed.serverHost}:${parsed.serverPort}"
+                        }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = ZColors.GreenSoft,
@@ -330,7 +425,7 @@ fun ConfigScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "识别成功 · ${parsed.endpointDisplay} · MTU ${parsed.mtu}",
+                                    text = summary,
                                     fontSize = 12.5.sp,
                                     color = ZColors.Green,
                                     fontWeight = FontWeight.Medium,
@@ -353,7 +448,12 @@ fun ConfigScreen(
             // Primary Save Button
             Button(
                 onClick = {
-                    val error = onSave(nodeName, rawConf)
+                    val error = onSave(
+                        editingNode?.id,
+                        nodeName,
+                        rawContent,
+                        inputType == NodeInputType.WIREGUARD,
+                    )
                     if (error != null) {
                         saveError = error
                     } else {
@@ -370,104 +470,22 @@ fun ConfigScreen(
                     .height(50.dp),
             ) {
                 Text(
-                    text = "保存配置",
+                    text = if (isEditing) "保存修改" else "保存节点",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
 
-            // Xiaomi HyperOS / Background Keep-Alive Card
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ZColors.Surface,
-                border = BorderStroke(1.dp, ZColors.Border),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.BatteryChargingFull,
-                                contentDescription = null,
-                                tint = ZColors.TextPrimary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "后台防杀设置",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ZColors.TextPrimary,
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isBatteryUnrestricted) ZColors.Green else ZColors.Red),
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (isBatteryUnrestricted) "已开启保活" else "建议开启",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isBatteryUnrestricted) ZColors.Green else ZColors.Red,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "为防止小米澎湃 OS 或系统休眠断开后台代理，请关闭本应用的省电限制（设为“无限制”）。",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = ZColors.TextSecondary,
-                    )
-
-                    OutlinedButton(
-                        onClick = { BatteryKeepAliveHelper.openIgnoreBatteryOptimization(context) },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, ZColors.Border),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = ZColors.Background,
-                            contentColor = ZColors.TextPrimary,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                    ) {
-                        Text(
-                            text = "关闭省电限制",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-
-                    if (BatteryKeepAliveHelper.isXiaomiDevice()) {
-                        TextButton(
-                            onClick = { BatteryKeepAliveHelper.openHyperOsAutoStart(context) },
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "打开小米澎湃 OS 后台自启动设置",
-                                fontSize = 13.sp,
-                                color = ZColors.TextSecondary,
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+private fun looksLikeShareLink(text: String): Boolean {
+    val lower = text.lowercase()
+    return lower.startsWith("vless://") ||
+        lower.startsWith("trojan://") ||
+        lower.startsWith("ss://") ||
+        lower.startsWith("hysteria2://") ||
+        lower.startsWith("hy2://")
 }

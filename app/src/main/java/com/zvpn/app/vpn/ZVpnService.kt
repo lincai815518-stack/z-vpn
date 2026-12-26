@@ -98,29 +98,52 @@ class ZVpnService :
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_START
+        val profileState = ZApplication.instance.configRepository.state.value
+        val selectedName = profileState.selectedNode?.name ?: "未命名节点"
+
         when (action) {
             ACTION_STOP -> {
                 serviceScope.launch { stopVpnInternal(errorMessage = null) }
             }
 
+            ACTION_REFRESH_NOTIFICATION -> {
+                if (VpnStateHolder.state.value.isRunning) {
+                    VpnStateHolder.update {
+                        it.copy(
+                            activeNodeName = selectedName,
+                            activeMode = profileState.proxyMode,
+                        )
+                    }
+                    promoteToForeground(
+                        statusText = "已启动 · 保护中",
+                        mode = profileState.proxyMode,
+                        nodeName = selectedName,
+                    )
+                }
+            }
+
             ACTION_RELOAD -> {
-                val profile = ZApplication.instance.configRepository.profile.value
+                val switchMsg = intent?.getStringExtra(EXTRA_SWITCH_MESSAGE)
+                    ?: "正在切换至 $selectedName..."
                 promoteToForeground(
-                    statusText = "正在切换模式...",
-                    mode = profile.proxyMode,
-                    nodeName = profile.nodeName,
+                    statusText = switchMsg,
+                    mode = profileState.proxyMode,
+                    nodeName = selectedName,
                 )
-                serviceScope.launch { startOrReloadVpnInternal(isReload = true) }
+                serviceScope.launch {
+                    startOrReloadVpnInternal(isReload = true, switchMessage = switchMsg)
+                }
             }
 
             else -> {
-                val profile = ZApplication.instance.configRepository.profile.value
                 promoteToForeground(
                     statusText = "正在启动...",
-                    mode = profile.proxyMode,
-                    nodeName = profile.nodeName,
+                    mode = profileState.proxyMode,
+                    nodeName = selectedName,
                 )
-                serviceScope.launch { startOrReloadVpnInternal(isReload = false) }
+                serviceScope.launch {
+                    startOrReloadVpnInternal(isReload = false, switchMessage = null)
+                }
             }
         }
         return START_STICKY
@@ -143,12 +166,21 @@ class ZVpnService :
         super.onDestroy()
     }
 
-    private suspend fun startOrReloadVpnInternal(isReload: Boolean) {
+    private suspend fun startOrReloadVpnInternal(
+        isReload: Boolean,
+        switchMessage: String?,
+    ) {
         val app = ZApplication.instance
-        val profile = app.configRepository.profile.value
-        val wgConfig = profile.parsedConfig
-        if (wgConfig == null) {
-            stopVpnInternal(errorMessage = "请先配置有效的 WireGuard .conf 文件")
+        val repo = app.configRepository
+        val profileState = repo.state.value
+        val selectedNode = profileState.selectedNode
+        if (selectedNode == null) {
+            stopVpnInternal(errorMessage = "请先添加至少一个节点配置")
+            return
+        }
+
+        val parsedNode = repo.parseNode(selectedNode).getOrElse { err ->
+            stopVpnInternal(errorMessage = err.message ?: "节点配置格式有误")
             return
         }
 
@@ -160,17 +192,19 @@ class ZVpnService :
         val previousConnectedSince = VpnStateHolder.state.value.connectedSinceMs
         VpnStateHolder.update {
             it.copy(
-                status = VpnStatus.CONNECTING,
-                activeMode = profile.proxyMode,
-                activeNodeName = profile.nodeName,
+                status = if (isReload) VpnStatus.SWITCHING else VpnStatus.CONNECTING,
+                activeMode = profileState.proxyMode,
+                activeNodeId = selectedNode.id,
+                activeNodeName = selectedNode.name,
+                switchingMessage = if (isReload) (switchMessage ?: "正在切换至 ${selectedNode.name}...") else null,
                 lastError = null,
             )
         }
 
         try {
             val configJson = SingBoxConfigBuilder.build(
-                wg = wgConfig,
-                mode = profile.proxyMode,
+                node = parsedNode,
+                mode = profileState.proxyMode,
                 geositeCnPath = app.geositeCnFile.absolutePath,
                 geoipCnPath = app.geoipCnFile.absolutePath,
             )
@@ -196,16 +230,18 @@ class ZVpnService :
                 it.copy(
                     status = VpnStatus.CONNECTED,
                     connectedSinceMs = connectedSince,
-                    activeMode = profile.proxyMode,
-                    activeNodeName = profile.nodeName,
+                    activeMode = profileState.proxyMode,
+                    activeNodeId = selectedNode.id,
+                    activeNodeName = selectedNode.name,
+                    switchingMessage = null,
                     lastError = null,
                 )
             }
 
             promoteToForeground(
                 statusText = "已启动 · 保护中",
-                mode = profile.proxyMode,
-                nodeName = profile.nodeName,
+                mode = profileState.proxyMode,
+                nodeName = selectedNode.name,
             )
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to start/reload sing-box", e)
@@ -219,7 +255,10 @@ class ZVpnService :
         callStopSelf: Boolean = true,
     ) {
         VpnStateHolder.update {
-            it.copy(status = VpnStatus.DISCONNECTING)
+            it.copy(
+                status = VpnStatus.DISCONNECTING,
+                switchingMessage = null,
+            )
         }
 
         unregisterIdleReceiver()
@@ -243,6 +282,8 @@ class ZVpnService :
             it.copy(
                 status = VpnStatus.DISCONNECTED,
                 connectedSinceMs = null,
+                activeNodeId = null,
+                switchingMessage = null,
                 lastError = errorMessage,
             )
         }
@@ -357,7 +398,7 @@ class ZVpnService :
     }
 
     override fun serviceReload() {
-        serviceScope.launch { startOrReloadVpnInternal(isReload = true) }
+        serviceScope.launch { startOrReloadVpnInternal(isReload = true, switchMessage = null) }
     }
 
     override fun getSystemProxyStatus(): SystemProxyStatus = SystemProxyStatus().apply {
@@ -512,6 +553,7 @@ class ZVpnService :
 
     override fun getInterfaces(): NetworkInterfaceIterator {
         val cm = ZApplication.connectivity
+        @Suppress("DEPRECATION")
         val networks = cm.allNetworks
         val sysInterfaces = runCatching { NetworkInterface.getNetworkInterfaces().toList() }
             .getOrDefault(emptyList())
@@ -666,5 +708,7 @@ class ZVpnService :
         const val ACTION_START = "com.zvpn.app.action.START"
         const val ACTION_STOP = "com.zvpn.app.action.STOP"
         const val ACTION_RELOAD = "com.zvpn.app.action.RELOAD"
+        const val ACTION_REFRESH_NOTIFICATION = "com.zvpn.app.action.REFRESH_NOTIFICATION"
+        const val EXTRA_SWITCH_MESSAGE = "extra_switch_message"
     }
 }

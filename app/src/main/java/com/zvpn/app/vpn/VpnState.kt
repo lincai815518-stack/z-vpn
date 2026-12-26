@@ -9,6 +9,7 @@ enum class VpnStatus {
     DISCONNECTED,
     CONNECTING,
     CONNECTED,
+    SWITCHING,
     DISCONNECTING,
 }
 
@@ -16,11 +17,15 @@ data class VpnState(
     val status: VpnStatus = VpnStatus.DISCONNECTED,
     val connectedSinceMs: Long? = null,
     val activeMode: ProxyMode = ProxyMode.SMART,
+    val activeNodeId: String? = null,
     val activeNodeName: String = "",
+    val switchingMessage: String? = null,
     val lastError: String? = null,
 ) {
     val isRunning: Boolean
-        get() = status == VpnStatus.CONNECTED || status == VpnStatus.CONNECTING
+        get() = status == VpnStatus.CONNECTED ||
+            status == VpnStatus.CONNECTING ||
+            status == VpnStatus.SWITCHING
 }
 
 object VpnStateHolder {

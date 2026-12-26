@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,11 +32,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,8 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zvpn.app.core.LatencyResult
-import com.zvpn.app.data.StoredProfile
+import com.zvpn.app.data.AppProfileState
 import com.zvpn.app.model.ProxyMode
+import com.zvpn.app.model.ProxyNode
 import com.zvpn.app.ui.theme.ZColors
 import com.zvpn.app.vpn.VpnState
 import com.zvpn.app.vpn.VpnStatus
@@ -66,25 +63,25 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
-    profile: StoredProfile,
+    profileState: AppProfileState,
     vpnState: VpnState,
-    isTestingLatency: Boolean,
-    latencyResult: LatencyResult?,
+    selectedNodeLatency: LatencyResult?,
+    isTestingSelectedNode: Boolean,
     onToggleVpn: () -> Unit,
     onSelectMode: (ProxyMode) -> Unit,
-    onOpenConfig: () -> Unit,
-    onTestLatency: () -> Unit,
+    onOpenNodeList: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     val isConnected = vpnState.status == VpnStatus.CONNECTED
     val isConnecting = vpnState.status == VpnStatus.CONNECTING
+    val isSwitching = vpnState.status == VpnStatus.SWITCHING
     val isDisconnecting = vpnState.status == VpnStatus.DISCONNECTING
-    val isBusy = isConnecting || isDisconnecting
-    val isActiveVisual = isConnected || isConnecting
+    val isBusy = isConnecting || isSwitching || isDisconnecting
+    val isActiveVisual = isConnected || isConnecting || isSwitching
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isConnected, vpnState.connectedSinceMs) {
-        if (isConnected && vpnState.connectedSinceMs != null) {
+    LaunchedEffect(isConnected, isSwitching, vpnState.connectedSinceMs) {
+        if ((isConnected || isSwitching) && vpnState.connectedSinceMs != null) {
             while (true) {
                 nowMs = System.currentTimeMillis()
                 delay(1000L)
@@ -145,6 +142,7 @@ fun HomeScreen(
                     Text(
                         text = when (vpnState.status) {
                             VpnStatus.CONNECTED -> "保护中"
+                            VpnStatus.SWITCHING -> "切换中"
                             VpnStatus.CONNECTING -> "启动中"
                             VpnStatus.DISCONNECTING -> "关闭中"
                             VpnStatus.DISCONNECTED -> "已关闭"
@@ -184,6 +182,7 @@ fun HomeScreen(
             Text(
                 text = when (vpnState.status) {
                     VpnStatus.CONNECTED -> "已启动 / 保护中"
+                    VpnStatus.SWITCHING -> vpnState.switchingMessage ?: "正在切换节点..."
                     VpnStatus.CONNECTING -> "正在启动..."
                     VpnStatus.DISCONNECTING -> "正在关闭..."
                     VpnStatus.DISCONNECTED -> "已关闭 / 点击启动"
@@ -196,7 +195,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        val durationText = if (isConnected && vpnState.connectedSinceMs != null) {
+        val durationText = if ((isConnected || isSwitching) && vpnState.connectedSinceMs != null) {
             "已连接 ${formatDuration((nowMs - vpnState.connectedSinceMs).coerceAtLeast(0L))}"
         } else {
             "未连接"
@@ -233,7 +232,7 @@ fun HomeScreen(
 
         // Block 2: Mode Switcher (Smart Split vs Global)
         ModeSegmentedSwitch(
-            selectedMode = profile.proxyMode,
+            selectedMode = profileState.proxyMode,
             isVpnActive = isActiveVisual,
             onSelectMode = onSelectMode,
         )
@@ -241,20 +240,21 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
-            text = profile.proxyMode.description,
+            text = profileState.proxyMode.description,
             fontSize = 13.sp,
             color = ZColors.TextSecondary,
         )
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Block 3: Node Config Entry Card with One-Tap Latency Test
-        NodeConfigCard(
-            profile = profile,
-            isTestingLatency = isTestingLatency,
-            latencyResult = latencyResult,
-            onOpenConfig = onOpenConfig,
-            onTestLatency = onTestLatency,
+        // Block 3: Current Node Card -> Tap whole card to open Node List
+        CurrentNodeCard(
+            selectedNode = profileState.selectedNode,
+            totalNodes = profileState.nodes.size,
+            isVpnActive = isActiveVisual,
+            latencyResult = selectedNodeLatency,
+            isTestingLatency = isTestingSelectedNode,
+            onClick = onOpenNodeList,
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -269,7 +269,7 @@ private fun MainPowerButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val isPulsing = status == VpnStatus.CONNECTED || status == VpnStatus.CONNECTING
+    val isPulsing = status == VpnStatus.CONNECTED || status == VpnStatus.CONNECTING || status == VpnStatus.SWITCHING
     val infiniteTransition = rememberInfiniteTransition(label = "haloPulse")
     val haloScale by infiniteTransition.animateFloat(
         initialValue = 0.96f,
@@ -285,7 +285,6 @@ private fun MainPowerButton(
         modifier = Modifier.size(212.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Outer subtle breathing halo
         Box(
             modifier = Modifier
                 .size(204.dp)
@@ -294,7 +293,6 @@ private fun MainPowerButton(
                 .background(softTint),
         )
 
-        // Core circular toggle button
         Surface(
             modifier = Modifier
                 .size(168.dp)
@@ -312,7 +310,7 @@ private fun MainPowerButton(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (status == VpnStatus.CONNECTING || status == VpnStatus.DISCONNECTING) {
+                if (status == VpnStatus.CONNECTING || status == VpnStatus.SWITCHING || status == VpnStatus.DISCONNECTING) {
                     CircularProgressIndicator(
                         color = Color.White,
                         strokeWidth = 3.5.dp,
@@ -330,6 +328,7 @@ private fun MainPowerButton(
                 Text(
                     text = when (status) {
                         VpnStatus.CONNECTED -> "点击关闭"
+                        VpnStatus.SWITCHING -> "切换中"
                         VpnStatus.CONNECTING -> "启动中"
                         VpnStatus.DISCONNECTING -> "关闭中"
                         VpnStatus.DISCONNECTED -> "点击启动"
@@ -419,18 +418,19 @@ private fun ModeSegmentedSwitch(
 }
 
 @Composable
-private fun NodeConfigCard(
-    profile: StoredProfile,
-    isTestingLatency: Boolean,
+private fun CurrentNodeCard(
+    selectedNode: ProxyNode?,
+    totalNodes: Int,
+    isVpnActive: Boolean,
     latencyResult: LatencyResult?,
-    onOpenConfig: () -> Unit,
-    onTestLatency: () -> Unit,
+    isTestingLatency: Boolean,
+    onClick: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpenConfig),
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = ZColors.Surface,
         border = BorderStroke(1.dp, ZColors.Border),
@@ -442,109 +442,161 @@ private fun NodeConfigCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
-                        text = "当前节点",
+                        text = if (totalNodes > 1) "当前节点（共 $totalNodes 个）" else "当前节点",
                         fontSize = 12.sp,
                         color = ZColors.TextSecondary,
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "编辑节点配置",
-                        tint = ZColors.TextSecondary,
-                        modifier = Modifier.size(16.dp),
+                    if (selectedNode != null) {
+                        ProtocolBadge(selectedNode.protocol.displayName)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (selectedNode != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isVpnActive) ZColors.Green else ZColors.TextPrimary),
+                        )
+                    }
+                    Text(
+                        text = selectedNode?.name ?: "尚未添加节点",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ZColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (profile.isConfigured) profile.nodeName else "未配置节点",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ZColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = profile.parsedConfig?.endpointDisplay ?: "点击导入或粘贴 .conf 配置",
-                    fontSize = 13.sp,
-                    color = ZColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+
+                if (selectedNode == null) {
+                    Text(
+                        text = "点击添加 WireGuard 或节点链接",
+                        fontSize = 13.sp,
+                        color = ZColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when {
+                            isTestingLatency -> {
+                                CircularProgressIndicator(
+                                    color = ZColors.TextSecondary,
+                                    strokeWidth = 1.8.dp,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "测速中...",
+                                    fontSize = 13.sp,
+                                    color = ZColors.TextSecondary,
+                                )
+                            }
+
+                            latencyResult != null -> {
+                                val (text, color) = formatLatencyDisplay(latencyResult)
+                                Text(
+                                    text = text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = color,
+                                )
+                                Text(
+                                    text = "·",
+                                    fontSize = 13.sp,
+                                    color = ZColors.TextMuted,
+                                )
+                                Text(
+                                    text = selectedNode.endpointDisplay,
+                                    fontSize = 12.5.sp,
+                                    color = ZColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            else -> {
+                                Text(
+                                    text = selectedNode.endpointDisplay,
+                                    fontSize = 13.sp,
+                                    color = ZColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            val latencyText: String
-            val latencyColor: Color
-            when {
-                isTestingLatency -> {
-                    latencyText = "测速中"
-                    latencyColor = ZColors.TextSecondary
-                }
-
-                latencyResult is LatencyResult.Success -> {
-                    latencyText = "${latencyResult.delayMs} ms"
-                    latencyColor = when {
-                        latencyResult.delayMs <= 150 -> ZColors.Green
-                        latencyResult.delayMs <= 350 -> ZColors.Amber
-                        else -> ZColors.Red
-                    }
-                }
-
-                latencyResult is LatencyResult.Failure -> {
-                    latencyText = latencyResult.reason
-                    latencyColor = ZColors.Red
-                }
-
-                else -> {
-                    latencyText = "测延迟"
-                    latencyColor = ZColors.TextPrimary
-                }
-            }
-
-            OutlinedButton(
-                onClick = onTestLatency,
-                enabled = profile.isConfigured && !isTestingLatency,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, ZColors.Border),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = ZColors.Background,
-                    contentColor = latencyColor,
-                    disabledContainerColor = ZColors.Background.copy(alpha = 0.7f),
-                    disabledContentColor = ZColors.TextMuted,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isTestingLatency) {
-                    CircularProgressIndicator(
-                        color = ZColors.TextSecondary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                } else if (latencyResult == null) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = if (profile.isConfigured) ZColors.TextPrimary else ZColors.TextMuted,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                }
                 Text(
-                    text = latencyText,
-                    fontSize = 13.sp,
+                    text = if (selectedNode != null) "切换节点" else "去添加",
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (profile.isConfigured) latencyColor else ZColors.TextMuted,
+                    color = ZColors.TextPrimary,
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "切换节点",
+                    tint = ZColors.TextPrimary,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
     }
+}
+
+@Composable
+internal fun ProtocolBadge(label: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = ZColors.Background,
+        border = BorderStroke(1.dp, ZColors.Border),
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = ZColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+internal fun formatLatencyDisplay(result: LatencyResult): Pair<String, Color> = when (result) {
+    is LatencyResult.Success -> {
+        val color = when {
+            result.delayMs < 150 -> ZColors.Green
+            result.delayMs <= 300 -> ZColors.Amber
+            else -> ZColors.Red
+        }
+        "${result.delayMs} ms" to color
+    }
+
+    is LatencyResult.Failure -> result.reason to ZColors.Red
 }
 
 private fun formatDuration(millis: Long): String {
