@@ -1,0 +1,5 @@
+-keep class io.nekohasekai.libbox.** { *; }
+-keep class go.** { *; }
+-dontwarn io.nekohasekai.libbox.**
+-dontwarn go.**
+-keep class com.zvpn.app.vpn.** { *; }
