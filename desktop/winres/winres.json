@@ -1,0 +1,55 @@
+{
+  "RT_GROUP_ICON": {
+    "#1": {
+      "0000": [
+        "icon.png"
+      ]
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "Z",
+          "version": "1.1.0.0"
+        },
+        "description": "Z Minimalist Proxy Client",
+        "minimum-os": "win10",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "system",
+        "disable-theming": false,
+        "disable-window-filtering": false,
+        "high-resolution-scrolling-aware": true,
+        "ultra-high-resolution-scrolling-aware": true,
+        "long-path-aware": true,
+        "printer-driver-isolation": false,
+        "gdi-scaling": false,
+        "segment-heap": false,
+        "use-common-controls-v6": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "1.1.0.0",
+          "product_version": "1.1.0.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": "Z",
+            "FileDescription": "Z 极简私人代理客户端",
+            "FileVersion": "1.1.0",
+            "InternalName": "Z",
+            "OriginalFilename": "Z.exe",
+            "ProductName": "Z",
+            "ProductVersion": "1.1.0"
+          }
+        }
+      }
+    }
+  }
+}

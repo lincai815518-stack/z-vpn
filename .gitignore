@@ -4,7 +4,11 @@ app/build/
 local.properties
 app/keystore/
 app/libs/libbox.aar
+desktop/dist/
 *.apk
+*.zip
+*.exe
+*.syso
 *.jks
 *.iml
 .idea/

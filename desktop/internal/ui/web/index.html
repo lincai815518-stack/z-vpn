@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Z</title>
+<style>
+  :root {
+    --bg: #FFFFFF;
+    --surface: #F6F7F9;
+    --border: #E8EAEF;
+    --text: #111111;
+    --text-2: #666666;
+    --text-muted: #999999;
+    --green: #07C160;
+    --green-soft: #EBF9F1;
+    --red: #FA5151;
+    --red-soft: #FFF0F0;
+    --amber: #D97706;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  input, textarea {
+    user-select: text;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei UI", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow: hidden;
+  }
+
+  .app {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    max-width: 480px;
+    margin: 0 auto;
+    position: relative;
+  }
+
+  .screen {
+    display: none;
+    flex-direction: column;
+    height: 100%;
+    overflow-y: auto;
+    padding: 18px 22px 22px;
+  }
+
+  .screen.active {
+    display: flex;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    margin-bottom: 12px;
+  }
+
+  .brand {
+    font-size: 26px;
+    font-weight: 900;
+    letter-spacing: -0.5px;
+    color: var(--text);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--red-soft);
+    color: var(--red);
+    transition: background 0.2s, color 0.2s;
+  }
+
+  .pill.active {
+    background: var(--green-soft);
+    color: var(--green);
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  /* Home screen center */
+  .home-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 0 18px;
+  }
+
+  .power-wrap {
+    width: 204px;
+    height: 204px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .power-halo {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--red-soft);
+    transition: background 0.25s;
+  }
+
+  .power-wrap.on .power-halo {
+    background: var(--green-soft);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { transform: scale(0.96); }
+    50% { transform: scale(1.05); }
+  }
+
+  .power-btn {
+    position: relative;
+    width: 162px;
+    height: 162px;
+    border-radius: 50%;
+    border: none;
+    background: var(--red);
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    box-shadow: 0 8px 24px rgba(250, 81, 81, 0.26);
+    transition: background 0.25s, transform 0.12s, box-shadow 0.25s;
+  }
+
+  .power-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .power-btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .power-btn:disabled {
+    cursor: wait;
+    opacity: 0.92;
+  }
+
+  .power-wrap.on .power-btn {
+    background: var(--green);
+    box-shadow: 0 8px 24px rgba(7, 193, 96, 0.26);
+  }
+
+  .power-label {
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+
+  .status-line {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--red);
+    transition: color 0.25s;
+  }
+
+  .status-line.on {
+    color: var(--green);
+  }
+
+  .duration {
+    margin-top: 6px;
+    font-size: 13.5px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .error-box {
+    margin-top: 14px;
+    width: 100%;
+    background: var(--red-soft);
+    border: 1px solid rgba(250, 81, 81, 0.28);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    color: var(--red);
+    line-height: 1.5;
+  }
+
+  .error-actions {
+    margin-top: 8px;
+    display: flex;
+    gap: 8px;
+  }
+
+  /* Segmented switch */
+  .seg {
+    width: 100%;
+    height: 48px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 4px;
+    display: flex;
+    gap: 4px;
+  }
+
+  .seg.compact {
+    height: 40px;
+    border-radius: 12px;
+    padding: 3px;
+  }
+
+  .seg-btn {
+    flex: 1;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 14.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.18s, color 0.18s, border-color 0.18s;
+  }
+
+  .seg.compact .seg-btn {
+    font-size: 13px;
+    border-radius: 9px;
+  }
+
+  .seg-btn.active {
+    background: var(--bg);
+    color: var(--text);
+    font-weight: 600;
+    border-color: var(--border);
+  }
+
+  .seg-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text);
+  }
+
+  .seg-dot.green {
+    background: var(--green);
+  }
+
+  .mode-hint {
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--text-2);
+    margin: 8px 0 12px;
+  }
+
+  .run-hint {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin: 6px 0 16px;
+  }
+
+  /* Node card on Home */
+  .card {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 15px 16px;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .card.clickable {
+    cursor: pointer;
+  }
+
+  .card.clickable:hover {
+    border-color: #D5D8E0;
+  }
+
+  .card.selected {
+    background: var(--green-soft);
+    border-color: rgba(7, 193, 96, 0.5);
+  }
+
+  .node-card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .node-card-info {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .node-sub-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .node-title-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 5px;
+  }
+
+  .node-name {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .node-endpoint {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-2);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .switch-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+
+  /* Buttons */
+  .btn {
+    border: none;
+    border-radius: 12px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: opacity 0.15s, background 0.15s;
+  }
+
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--text);
+    color: #fff;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+
+  .btn-outline {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-outline:hover:not(:disabled) {
+    background: #EEF0F4;
+  }
+
+  .btn-white {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-white:hover:not(:disabled) {
+    background: var(--surface);
+  }
+
+  .btn-danger {
+    background: var(--red);
+    color: #fff;
+  }
+
+  .btn-full {
+    width: 100%;
+    height: 46px;
+    font-size: 14.5px;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+  }
+
+  .icon-btn:hover {
+    background: var(--surface);
+  }
+
+  /* Node list */
+  .list-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .list-count {
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  .node-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 16px;
+  }
+
+  .node-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 10px 13px 14px;
+  }
+
+  .check-circle {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .check-circle.on {
+    border-color: var(--green);
+    background: var(--green);
+    color: #fff;
+  }
+
+  .latency-pill {
+    padding: 5px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    cursor: pointer;
+    flex-shrink: 0;
+    min-width: 56px;
+    text-align: center;
+  }
+
+  .latency-green { color: var(--green); }
+  .latency-amber { color: var(--amber); }
+  .latency-red { color: var(--red); }
+
+  .menu-wrap {
+    position: relative;
+  }
+
+  .dropdown {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: 36px;
+    min-width: 116px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    padding: 4px;
+    z-index: 50;
+  }
+
+  .dropdown.open {
+    display: block;
+  }
+
+  .dropdown button {
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .dropdown button:hover {
+    background: var(--surface);
+  }
+
+  .dropdown button.danger {
+    color: var(--red);
+  }
+
+  /* Editor */
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .field-label {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .field-hint {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .input, .textarea {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 13px;
+    font-size: 13.5px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .input:focus, .textarea:focus {
+    border-color: var(--text);
+  }
+
+  .textarea {
+    min-height: 185px;
+    resize: vertical;
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .preview-ok {
+    background: var(--green-soft);
+    color: var(--green);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  .preview-err {
+    color: var(--red);
+    font-size: 12.5px;
+  }
+
+  .switch-banner {
+    background: var(--green-soft);
+    border: 1px solid rgba(7, 193, 96, 0.25);
+    color: var(--green);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Spinner */
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+    display: inline-block;
+  }
+
+  .spinner.lg {
+    width: 38px;
+    height: 38px;
+    border-width: 3.5px;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Modal & Toast */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 17, 17, 0.35);
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 100;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal {
+    width: 100%;
+    max-width: 340px;
+    background: var(--bg);
+    border-radius: 18px;
+    padding: 20px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14);
+  }
+
+  .modal-title {
+    font-size: 16.5px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+
+  .modal-body {
+    font-size: 13.5px;
+    color: var(--text-2);
+    line-height: 1.55;
+    margin-bottom: 16px;
+  }
+
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--text);
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 200;
+    white-space: nowrap;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 1. HOME SCREEN -->
+  <section id="screen-home" class="screen active">
+    <div class="topbar">
+      <div class="brand">Z</div>
+      <div id="home-pill" class="pill"><span class="dot"></span><span id="home-pill-text">已关闭</span></div>
+    </div>
+
+    <div class="home-center">
+      <div id="power-wrap" class="power-wrap">
+        <div class="power-halo"></div>
+        <button id="power-btn" class="power-btn" onclick="toggleVpn()">
+          <span id="power-icon">
+            <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+              <line x1="12" y1="2" x2="12" y2="12"></line>
+            </svg>
+          </span>
+          <span id="power-btn-text" class="power-label">点击启动</span>
+        </button>
+      </div>
+
+      <div id="status-line" class="status-line">
+        <span class="dot"></span>
+        <span id="status-text">已关闭 / 点击启动</span>
+      </div>
+      <div id="duration-text" class="duration">未连接</div>
+
+      <div id="error-box" class="error-box" style="display:none;">
+        <div id="error-msg"></div>
+        <div class="error-actions">
+          <button id="btn-elevate" class="btn btn-primary" style="display:none;padding:6px 12px;font-size:12px;" onclick="relaunchAdmin()">以管理员身份重启</button>
+          <button class="btn btn-white" style="padding:6px 10px;font-size:12px;" onclick="clearError()">关闭提示</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Split / Global Mode -->
+    <div class="seg">
+      <button id="mode-smart" class="seg-btn active" onclick="selectProxyMode('smart')">
+        <span id="mode-smart-dot" class="seg-dot"></span>智能分流
+      </button>
+      <button id="mode-global" class="seg-btn" onclick="selectProxyMode('global')">
+        <span id="mode-global-dot" class="seg-dot" style="display:none;"></span>全局模式
+      </button>
+    </div>
+    <div id="mode-hint" class="mode-hint">国内直连省流量，国外自动走 VPS</div>
+
+    <!-- System Proxy / TUN Mode -->
+    <div class="seg compact">
+      <button id="run-sys" class="seg-btn active" onclick="selectRunMode('system_proxy')">系统代理（免管理员）</button>
+      <button id="run-tun" class="seg-btn" onclick="selectRunMode('tun')">TUN 虚拟网卡</button>
+    </div>
+    <div id="run-hint" class="run-hint">浏览器与主流软件即开即用，关闭时自动清理</div>
+
+    <!-- Current Node Card -->
+    <div id="home-node-card" class="card clickable" onclick="openScreen('nodes')">
+      <div class="node-card-row">
+        <div class="node-card-info">
+          <div class="node-sub-row">
+            <span id="home-node-count">当前节点</span>
+            <span id="home-node-proto" class="badge" style="display:none;"></span>
+          </div>
+          <div class="node-title-row">
+            <span id="home-node-dot" class="dot" style="display:none;color:var(--text);"></span>
+            <span id="home-node-name" class="node-name">尚未添加节点</span>
+          </div>
+          <div id="home-node-sub" class="node-endpoint">点击添加 WireGuard 或节点链接</div>
+        </div>
+        <div class="switch-link">
+          <span id="home-switch-label">切换节点</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. NODE LIST SCREEN -->
+  <section id="screen-nodes" class="screen">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="icon-btn" onclick="openScreen('home')" title="返回">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+        </button>
+        <span style="font-size:18px;font-weight:600;">节点列表</span>
+      </div>
+      <button class="btn btn-primary" onclick="openEditor(null)">+ 添加节点</button>
+    </div>
+
+    <div class="list-header-bar">
+      <span id="list-count" class="list-count">暂无节点</span>
+      <button id="btn-test-all" class="btn btn-outline" style="padding:6px 11px;font-size:12.5px;" onclick="testAllNodes()">全部测速</button>
+    </div>
+
+    <div id="list-switch-banner" class="switch-banner" style="display:none;">
+      <span class="spinner"></span>
+      <span id="list-switch-text">正在切换节点...</span>
+    </div>
+
+    <div id="node-list" class="node-list"></div>
+  </section>
+
+  <!-- 3. ADD / EDIT NODE SCREEN -->
+  <section id="screen-editor" class="screen">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="icon-btn" onclick="openScreen('nodes')" title="返回">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+        </button>
+        <span id="editor-title" style="font-size:18px;font-weight:600;">添加节点</span>
+      </div>
+    </div>
+
+    <div id="editor-type-tabs" class="seg compact" style="margin-bottom:14px;">
+      <button id="tab-wg" class="seg-btn active" onclick="setEditorType('wireguard')">WireGuard 配置</button>
+      <button id="tab-link" class="seg-btn" onclick="setEditorType('link')">通用节点链接</button>
+    </div>
+
+    <div class="field-group">
+      <label class="field-label">节点名称（留空则自动识别）</label>
+      <input id="editor-name" class="input" type="text" placeholder="例如：日本 VPS / 香港节点 / 新加坡" />
+    </div>
+
+    <div class="field-group">
+      <label id="editor-content-label" class="field-label">WireGuard 配置（.conf）</label>
+      <div id="editor-link-hint" class="field-hint" style="display:none;">支持直接粘贴 vless://、trojan://、ss://、hysteria2:// 单节点分享链接</div>
+      <div class="toolbar">
+        <button id="btn-import-file" class="btn btn-outline" style="padding:7px 11px;font-size:12.5px;" onclick="document.getElementById('conf-file-input').click()">导入 .conf 文件</button>
+        <input id="conf-file-input" type="file" accept=".conf,.txt,*/*" style="display:none;" onchange="handleFileImport(this)" />
+        <button class="btn btn-outline" style="padding:7px 11px;font-size:12.5px;" onclick="pasteFromClipboard()">粘贴</button>
+        <button class="btn btn-outline" style="padding:7px 11px;font-size:12.5px;color:var(--text-2);" onclick="clearEditorContent()">清空</button>
+      </div>
+      <textarea id="editor-content" class="textarea" oninput="schedulePreview()" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.66.66.2/32&#10;DNS = 1.1.1.1&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = 1.2.3.4:51820&#10;AllowedIPs = 0.0.0.0/0, ::/0"></textarea>
+      <div id="editor-preview"></div>
+    </div>
+
+    <button id="btn-save-node" class="btn btn-primary btn-full" onclick="saveNode()">保存节点</button>
+  </section>
+</div>
+
+<!-- Rename Modal -->
+<div id="modal-rename" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-title">重命名节点</div>
+    <div class="modal-body">
+      <input id="rename-input" class="input" type="text" placeholder="输入新的节点名称" />
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-white" onclick="closeModal('modal-rename')">取消</button>
+      <button class="btn btn-primary" onclick="confirmRename()">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Modal -->
+<div id="modal-delete" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-title">删除节点</div>
+    <div id="delete-msg" class="modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn btn-white" onclick="closeModal('modal-delete')">取消</button>
+      <button id="delete-confirm-btn" class="btn btn-danger" onclick="confirmDelete()">删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+let appState = null;
+let latencyMap = {};
+let testingIds = new Set();
+let isTestingAll = false;
+let editingNodeId = null;
+let editorType = 'wireguard';
+let renameTargetId = null;
+let deleteTargetId = null;
+let previewTimer = null;
+let openMenuId = null;
+
+async function api(path, body = null) {
+  const opts = {
+    method: body !== null ? 'POST' : 'GET',
+    headers: { 'X-Z-Token': TOKEN }
+  };
+  if (body !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const resp = await fetch(path, opts);
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || ('请求失败 (' + resp.status + ')'));
+  }
+  return data;
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function openScreen(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+  closeAllMenus();
+}
+
+function closeAllMenus() {
+  openMenuId = null;
+  document.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open'));
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.menu-wrap')) closeAllMenus();
+});
+
+async function refreshState() {
+  try {
+    appState = await api('/api/state');
+    renderAll();
+  } catch (e) {
+    // ignore transient poll errors
+  }
+}
+
+function formatDuration(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function formatLatency(res) {
+  if (!res) return { text: '测速', cls: '' };
+  if (!res.ok) return { text: res.reason || '超时', cls: 'latency-red' };
+  const cls = res.delayMs < 150 ? 'latency-green' : (res.delayMs <= 300 ? 'latency-amber' : 'latency-red');
+  return { text: `${res.delayMs} ms`, cls };
+}
+
+function renderAll() {
+  if (!appState) return;
+  const cfg = appState.config;
+  const eng = appState.engine;
+  const nodes = cfg.nodes || [];
+  const selected = nodes.find(n => n.id === cfg.selectedNodeId) || nodes[0] || null;
+
+  const isConnected = eng.status === 'connected';
+  const isConnecting = eng.status === 'connecting';
+  const isSwitching = eng.status === 'switching';
+  const isDisconnecting = eng.status === 'disconnecting';
+  const isBusy = isConnecting || isSwitching || isDisconnecting;
+  const isOn = isConnected || isConnecting || isSwitching;
+
+  // Top pill
+  const pill = document.getElementById('home-pill');
+  pill.classList.toggle('active', isOn);
+  document.getElementById('home-pill-text').textContent =
+    isConnected ? '保护中' :
+    isSwitching ? '切换中' :
+    isConnecting ? '启动中' :
+    isDisconnecting ? '关闭中' : '已关闭';
+
+  // Power button
+  const wrap = document.getElementById('power-wrap');
+  wrap.classList.toggle('on', isOn);
+  const btn = document.getElementById('power-btn');
+  btn.disabled = isBusy;
+  document.getElementById('power-icon').innerHTML = isBusy
+    ? '<span class="spinner lg"></span>'
+    : '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>';
+  document.getElementById('power-btn-text').textContent =
+    isConnected ? '点击关闭' :
+    isSwitching ? '切换中' :
+    isConnecting ? '启动中' :
+    isDisconnecting ? '关闭中' : '点击启动';
+
+  // Status text
+  const statusLine = document.getElementById('status-line');
+  statusLine.classList.toggle('on', isOn);
+  document.getElementById('status-text').textContent =
+    isConnected ? '已启动 / 保护中' :
+    isSwitching ? (eng.switchingMessage || '正在切换节点...') :
+    isConnecting ? '正在启动...' :
+    isDisconnecting ? '正在关闭...' : '已关闭 / 点击启动';
+
+  // Duration
+  const durEl = document.getElementById('duration-text');
+  if ((isConnected || isSwitching) && eng.connectedSinceMs > 0) {
+    durEl.textContent = '已连接 ' + formatDuration(Date.now() - eng.connectedSinceMs);
+  } else {
+    durEl.textContent = '未连接';
+  }
+
+  // Error banner
+  const errBox = document.getElementById('error-box');
+  if (eng.lastError) {
+    errBox.style.display = 'block';
+    document.getElementById('error-msg').textContent = eng.lastError;
+    document.getElementById('btn-elevate').style.display = eng.needsAdminForTun ? 'inline-flex' : 'none';
+  } else {
+    errBox.style.display = 'none';
+  }
+
+  // Proxy mode toggle
+  const isSmart = cfg.proxyMode !== 'global';
+  document.getElementById('mode-smart').classList.toggle('active', isSmart);
+  document.getElementById('mode-global').classList.toggle('active', !isSmart);
+  document.getElementById('mode-smart-dot').style.display = isSmart ? 'inline-block' : 'none';
+  document.getElementById('mode-global-dot').style.display = !isSmart ? 'inline-block' : 'none';
+  document.getElementById('mode-smart-dot').classList.toggle('green', isOn);
+  document.getElementById('mode-global-dot').classList.toggle('green', isOn);
+  document.getElementById('mode-hint').textContent = isSmart
+    ? '国内直连省流量，国外自动走 VPS'
+    : '所有网络全部走 VPS';
+
+  // Run mode toggle (System Proxy vs TUN)
+  const isSys = cfg.runMode !== 'tun';
+  document.getElementById('run-sys').classList.toggle('active', isSys);
+  document.getElementById('run-tun').classList.toggle('active', !isSys);
+  const runHint = document.getElementById('run-hint');
+  if (isSys) {
+    runHint.textContent = isConnected && eng.mixedPort
+      ? `系统代理已接管（127.0.0.1:${eng.mixedPort}）· 关闭自动清理`
+      : '浏览器与主流软件即开即用，无需管理员权限';
+  } else {
+    runHint.textContent = eng.isAdmin
+      ? '全系统虚拟网卡接管（管理员权限已就绪）'
+      : '全系统虚拟网卡接管（启动时需管理员权限）';
+  }
+
+  // Home current node card
+  document.getElementById('home-node-count').textContent =
+    nodes.length > 1 ? `当前节点（共 ${nodes.length} 个）` : '当前节点';
+  const protoEl = document.getElementById('home-node-proto');
+  const dotEl = document.getElementById('home-node-dot');
+  const nameEl = document.getElementById('home-node-name');
+  const subEl = document.getElementById('home-node-sub');
+  const switchLabel = document.getElementById('home-switch-label');
+
+  if (!selected) {
+    protoEl.style.display = 'none';
+    dotEl.style.display = 'none';
+    nameEl.textContent = '尚未添加节点';
+    subEl.textContent = '点击添加 WireGuard 或节点链接';
+    switchLabel.textContent = '去添加';
+  } else {
+    protoEl.style.display = 'inline-block';
+    protoEl.textContent = protoLabel(selected.protocol);
+    dotEl.style.display = 'inline-block';
+    dotEl.style.color = isOn ? 'var(--green)' : 'var(--text)';
+    nameEl.textContent = selected.name;
+    switchLabel.textContent = '切换节点';
+
+    const lat = latencyMap[selected.id];
+    const ep = formatEndpoint(selected);
+    if (testingIds.has(selected.id)) {
+      subEl.innerHTML = `<span style="color:var(--text-2);">测速中...</span> · ${escapeHtml(ep)}`;
+    } else if (lat) {
+      const f = formatLatency(lat);
+      subEl.innerHTML = `<span class="${f.cls}" style="font-weight:600;">${escapeHtml(f.text)}</span> · ${escapeHtml(ep)}`;
+    } else {
+      subEl.textContent = ep;
+    }
+  }
+
+  // Node list screen
+  document.getElementById('list-count').textContent =
+    nodes.length === 0 ? '暂无节点' : `共 ${nodes.length} 个节点 · 点击即可切换`;
+  const testAllBtn = document.getElementById('btn-test-all');
+  testAllBtn.style.display = nodes.length > 0 ? 'inline-flex' : 'none';
+  testAllBtn.disabled = isTestingAll;
+  testAllBtn.innerHTML = isTestingAll ? '<span class="spinner"></span> 测速中...' : '全部测速';
+
+  const swBanner = document.getElementById('list-switch-banner');
+  if (isSwitching && eng.switchingMessage) {
+    swBanner.style.display = 'flex';
+    document.getElementById('list-switch-text').textContent = eng.switchingMessage;
+  } else {
+    swBanner.style.display = 'none';
+  }
+
+  renderNodeList(nodes, selected, isOn);
+}
+
+function renderNodeList(nodes, selected, isOn) {
+  const container = document.getElementById('node-list');
+  if (nodes.length === 0) {
+    container.innerHTML = `
+      <div class="card" style="text-align:center;padding:28px 18px;">
+        <div style="font-size:15.5px;font-weight:600;margin-bottom:8px;">还没有代理节点</div>
+        <div style="font-size:12.5px;color:var(--text-2);line-height:1.6;margin-bottom:14px;">
+          支持导入 WireGuard .conf 配置，或直接粘贴 vless://、trojan://、ss://、hysteria2:// 链接
+        </div>
+        <button class="btn btn-primary" onclick="openEditor(null)">+ 添加第一个节点</button>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = nodes.map(node => {
+    const isSel = selected && node.id === selected.id;
+    const isTesting = testingIds.has(node.id);
+    const lat = latencyMap[node.id];
+    const f = formatLatency(lat);
+    const ep = formatEndpoint(node);
+    const menuOpen = openMenuId === node.id;
+
+    return `
+      <div class="card clickable node-item ${isSel ? 'selected' : ''}" onclick="selectNode('${node.id}')">
+        <div class="check-circle ${isSel ? 'on' : ''}">
+          ${isSel ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
+        </div>
+        <div class="node-card-info">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="node-name" style="font-size:15px;">${escapeHtml(node.name)}</span>
+            <span class="badge">${escapeHtml(protoLabel(node.protocol))}</span>
+          </div>
+          <div class="node-endpoint" style="${isSel && isOn ? 'color:var(--green);' : ''}">
+            ${escapeHtml(ep)}${isSel && isOn ? ' · 使用中' : ''}
+          </div>
+        </div>
+        <button class="latency-pill ${isTesting ? '' : f.cls}" onclick="event.stopPropagation(); testSingleNode('${node.id}')" ${isTesting ? 'disabled' : ''}>
+          ${isTesting ? '<span class="spinner"></span>' : escapeHtml(f.text)}
+        </button>
+        <div class="menu-wrap" onclick="event.stopPropagation()">
+          <button class="icon-btn" onclick="toggleMenu('${node.id}')">⋮</button>
+          <div class="dropdown ${menuOpen ? 'open' : ''}">
+            <button onclick="openEditor('${node.id}')">编辑配置</button>
+            <button onclick="openRename('${node.id}')">重命名</button>
+            <button class="danger" onclick="openDelete('${node.id}')">删除</button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function toggleMenu(id) {
+  openMenuId = openMenuId === id ? null : id;
+  renderAll();
+}
+
+function protoLabel(p) {
+  return { wireguard: 'WireGuard', vless: 'VLESS', trojan: 'Trojan', shadowsocks: 'SS', hysteria2: 'Hysteria2' }[p] || 'WireGuard';
+}
+
+function formatEndpoint(node) {
+  if (node.serverHost && node.serverHost.includes(':') && !node.serverHost.startsWith('[')) {
+    return `[${node.serverHost}]:${node.serverPort}`;
+  }
+  return `${node.serverHost}:${node.serverPort}`;
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function toggleVpn() {
+  if (!appState) return;
+  const eng = appState.engine;
+  const isOn = eng.status === 'connected' || eng.status === 'connecting' || eng.status === 'switching';
+  if (isOn) {
+    try {
+      appState = await api('/api/vpn/stop', {});
+      renderAll();
+    } catch (e) { showToast(e.message); }
+    return;
+  }
+  if (!appState.config.nodes || appState.config.nodes.length === 0) {
+    showToast('请先添加一个节点配置');
+    openEditor(null);
+    return;
+  }
+  try {
+    appState.engine.status = 'connecting';
+    renderAll();
+    appState = await api('/api/vpn/start', {});
+    renderAll();
+  } catch (e) {
+    await refreshState();
+  }
+}
+
+async function selectProxyMode(mode) {
+  if (!appState || appState.config.proxyMode === mode) return;
+  try {
+    appState = await api('/api/mode', { proxyMode: mode });
+    renderAll();
+  } catch (e) { showToast(e.message); await refreshState(); }
+}
+
+async function selectRunMode(runMode) {
+  if (!appState || appState.config.runMode === runMode) return;
+  try {
+    appState = await api('/api/run-mode', { runMode });
+    renderAll();
+  } catch (e) { showToast(e.message); await refreshState(); }
+}
+
+async function selectNode(id) {
+  closeAllMenus();
+  const node = (appState?.config?.nodes || []).find(n => n.id === id);
+  const wasSame = appState?.config?.selectedNodeId === id;
+  const isRunning = ['connected', 'connecting', 'switching'].includes(appState?.engine?.status);
+  try {
+    if (isRunning && !wasSame && node) {
+      showToast(`正在切换至 ${node.name}...`);
+      appState.engine.status = 'switching';
+      appState.engine.switchingMessage = `正在切换至 ${node.name}...`;
+      renderAll();
+    }
+    appState = await api('/api/nodes/select', { id });
+    renderAll();
+  } catch (e) {
+    showToast(e.message);
+    await refreshState();
+  }
+}
+
+async function testSingleNode(id) {
+  if (testingIds.has(id)) return;
+  testingIds.add(id);
+  renderAll();
+  try {
+    const res = await api('/api/latency/test', { id });
+    latencyMap[id] = res;
+  } catch (e) {
+    latencyMap[id] = { ok: false, reason: '超时' };
+  } finally {
+    testingIds.delete(id);
+    renderAll();
+  }
+}
+
+async function testAllNodes() {
+  const nodes = appState?.config?.nodes || [];
+  if (nodes.length === 0 || isTestingAll) return;
+  isTestingAll = true;
+  nodes.forEach(n => testingIds.add(n.id));
+  renderAll();
+  await Promise.all(nodes.map(async n => {
+    try {
+      latencyMap[n.id] = await api('/api/latency/test', { id: n.id });
+    } catch {
+      latencyMap[n.id] = { ok: false, reason: '超时' };
+    } finally {
+      testingIds.delete(n.id);
+      renderAll();
+    }
+  }));
+  isTestingAll = false;
+  renderAll();
+}
+
+function openEditor(nodeId) {
+  closeAllMenus();
+  editingNodeId = nodeId;
+  const node = nodeId ? (appState?.config?.nodes || []).find(n => n.id === nodeId) : null;
+  document.getElementById('editor-title').textContent = node ? '编辑节点' : '添加节点';
+  document.getElementById('btn-save-node').textContent = node ? '保存修改' : '保存节点';
+  document.getElementById('editor-type-tabs').style.display = node ? 'none' : 'flex';
+
+  const type = node && node.protocol !== 'wireguard' ? 'link' : 'wireguard';
+  setEditorType(type, true);
+  document.getElementById('editor-name').value = node ? node.name : '';
+  document.getElementById('editor-content').value = node ? node.rawContent : '';
+  document.getElementById('editor-preview').innerHTML = '';
+  openScreen('editor');
+  if (node) schedulePreview();
+}
+
+function setEditorType(type, keepContent = false) {
+  editorType = type;
+  const isWg = type === 'wireguard';
+  document.getElementById('tab-wg').classList.toggle('active', isWg);
+  document.getElementById('tab-link').classList.toggle('active', !isWg);
+  document.getElementById('editor-content-label').textContent = isWg ? 'WireGuard 配置（.conf）' : '通用节点链接';
+  document.getElementById('editor-link-hint').style.display = isWg ? 'none' : 'block';
+  document.getElementById('btn-import-file').style.display = isWg ? 'inline-flex' : 'none';
+  const ta = document.getElementById('editor-content');
+  ta.placeholder = isWg
+    ? '[Interface]\nPrivateKey = ...\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = 1.2.3.4:51820\nAllowedIPs = 0.0.0.0/0, ::/0'
+    : 'vless://uuid@example.com:443?security=reality&sni=...#日本节点\n或 trojan:// / ss:// / hysteria2:// 链接';
+  if (!keepContent) {
+    ta.value = '';
+    document.getElementById('editor-preview').innerHTML = '';
+  }
+}
+
+function handleFileImport(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    setEditorType('wireguard', true);
+    document.getElementById('editor-content').value = String(reader.result || '');
+    const nameInput = document.getElementById('editor-name');
+    if (!nameInput.value.trim()) {
+      nameInput.value = file.name.replace(/\.[^.]+$/, '');
+    }
+    schedulePreview();
+  };
+  reader.readAsText(file, 'utf-8');
+  input.value = '';
+}
+
+async function pasteFromClipboard() {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!text) return;
+    if (!editingNodeId && /^(vless|trojan|ss|hysteria2|hy2):\/\//i.test(text)) {
+      setEditorType('link', true);
+    }
+    document.getElementById('editor-content').value = text;
+    schedulePreview(true);
+  } catch {
+    showToast('请直接在输入框中按 Ctrl+V 粘贴');
+  }
+}
+
+function clearEditorContent() {
+  document.getElementById('editor-content').value = '';
+  document.getElementById('editor-preview').innerHTML = '';
+}
+
+function schedulePreview(fillSuggestedName = false) {
+  clearTimeout(previewTimer);
+  const raw = document.getElementById('editor-content').value.trim();
+  const previewEl = document.getElementById('editor-preview');
+  if (!raw) {
+    previewEl.innerHTML = '';
+    return;
+  }
+  previewTimer = setTimeout(async () => {
+    try {
+      const res = await api('/api/nodes/preview', {
+        rawContent: raw,
+        isWireGuard: editorType === 'wireguard'
+      });
+      previewEl.innerHTML = `<div class="preview-ok">✓ ${escapeHtml(res.summary)}</div>`;
+      if (fillSuggestedName && res.suggestedName && !document.getElementById('editor-name').value.trim()) {
+        document.getElementById('editor-name').value = res.suggestedName;
+      }
+    } catch (e) {
+      previewEl.innerHTML = `<div class="preview-err">${escapeHtml(e.message)}</div>`;
+    }
+  }, 180);
+}
+
+async function saveNode() {
+  const name = document.getElementById('editor-name').value.trim();
+  const rawContent = document.getElementById('editor-content').value.trim();
+  try {
+    appState = await api('/api/nodes/save', {
+      id: editingNodeId || '',
+      name,
+      rawContent,
+      isWireGuard: editorType === 'wireguard'
+    });
+    if (editingNodeId) delete latencyMap[editingNodeId];
+    showToast(editingNodeId ? '已保存修改' : '已添加节点');
+    openScreen('nodes');
+    renderAll();
+  } catch (e) {
+    document.getElementById('editor-preview').innerHTML = `<div class="preview-err">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function openRename(id) {
+  closeAllMenus();
+  const node = (appState?.config?.nodes || []).find(n => n.id === id);
+  if (!node) return;
+  renameTargetId = id;
+  document.getElementById('rename-input').value = node.name;
+  document.getElementById('modal-rename').classList.add('open');
+  setTimeout(() => document.getElementById('rename-input').focus(), 50);
+}
+
+async function confirmRename() {
+  const newName = document.getElementById('rename-input').value.trim();
+  if (!newName || !renameTargetId) return;
+  try {
+    appState = await api('/api/nodes/rename', { id: renameTargetId, name: newName });
+    closeModal('modal-rename');
+    showToast(`已重命名为 ${newName}`);
+    renderAll();
+  } catch (e) { showToast(e.message); }
+}
+
+function openDelete(id) {
+  closeAllMenus();
+  const node = (appState?.config?.nodes || []).find(n => n.id === id);
+  if (!node) return;
+  deleteTargetId = id;
+  const isActive = ['connected', 'connecting', 'switching'].includes(appState?.engine?.status) &&
+    (appState.engine.activeNodeId === id || appState.config.selectedNodeId === id);
+  document.getElementById('delete-msg').textContent = isActive
+    ? `「${node.name}」正在连接中。删除前将先安全断开当前代理，确定删除吗？`
+    : `确定要删除节点「${node.name}」吗？删除后无法恢复。`;
+  document.getElementById('delete-confirm-btn').textContent = isActive ? '断开并删除' : '删除';
+  document.getElementById('modal-delete').classList.add('open');
+}
+
+async function confirmDelete() {
+  if (!deleteTargetId) return;
+  try {
+    appState = await api('/api/nodes/delete', { id: deleteTargetId });
+    delete latencyMap[deleteTargetId];
+    closeModal('modal-delete');
+    showToast('已删除节点');
+    renderAll();
+  } catch (e) { showToast(e.message); }
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+async function clearError() {
+  try {
+    appState = await api('/api/error/clear', {});
+    renderAll();
+  } catch {}
+}
+
+async function relaunchAdmin() {
+  try {
+    await api('/api/admin/relaunch', {});
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+refreshState();
+setInterval(refreshState, 1000);
+</script>
+</body>
+</html>
