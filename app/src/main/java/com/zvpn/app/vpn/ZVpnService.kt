@@ -26,6 +26,12 @@ import com.zvpn.app.MainActivity
 import com.zvpn.app.R
 import com.zvpn.app.ZApplication
 import com.zvpn.app.core.SingBoxConfigBuilder
+import com.zvpn.app.core.LatencyTester
+import com.zvpn.app.core.LatencyResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import com.zvpn.app.model.ProxyMode
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
@@ -77,6 +83,15 @@ class ZVpnService :
     @Volatile
     private var tunPfd: ParcelFileDescriptor? = null
 
+    @Volatile private var healthJob: Job? = null
+
+    private fun reportHealth(result: Reachability) {
+        val state = VpnStateHolder.state.value
+        if (state.status != VpnStatus.CONNECTED || state.reachability == result) return
+        VpnStateHolder.update { if (it === state) it.copy(reachability = result) else it }
+        promoteToForeground(result.label, state.activeMode, state.activeNodeName)
+    }
+
     private var idleReceiverRegistered = false
     private val idleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -115,7 +130,7 @@ class ZVpnService :
                         )
                     }
                     promoteToForeground(
-                        statusText = "已启动 · 保护中",
+                        statusText = VpnStateHolder.state.value.reachability.label,
                         mode = profileState.proxyMode,
                         nodeName = selectedName,
                     )
@@ -189,6 +204,7 @@ class ZVpnService :
             return
         }
 
+        healthJob?.cancel()
         val previousConnectedSince = VpnStateHolder.state.value.connectedSinceMs
         VpnStateHolder.update {
             it.copy(
@@ -229,6 +245,7 @@ class ZVpnService :
             VpnStateHolder.update {
                 it.copy(
                     status = VpnStatus.CONNECTED,
+                    reachability = Reachability.CHECKING,
                     connectedSinceMs = connectedSince,
                     activeMode = profileState.proxyMode,
                     activeNodeId = selectedNode.id,
@@ -239,10 +256,31 @@ class ZVpnService :
             }
 
             promoteToForeground(
-                statusText = "已启动 · 保护中",
+                statusText = Reachability.CHECKING.label,
                 mode = profileState.proxyMode,
                 nodeName = selectedNode.name,
             )
+            healthJob = serviceScope.launch {
+                DefaultNetworkMonitor.networks.collectLatest { network ->
+                    if (network == null) {
+                        reportHealth(Reachability.OFFLINE)
+                        return@collectLatest
+                    }
+                    reportHealth(Reachability.CHECKING)
+                    delay(1200L)
+                    val policy = ProbePolicy()
+                    while (isActive && commandServer === server) {
+                        val result = LatencyTester.measureNode(selectedNode, true)
+                        if (!isActive || network != DefaultNetworkMonitor.defaultNetwork) break
+                        reportHealth(policy.record(result is LatencyResult.Success))
+                        if (policy.shouldReset) {
+                            runCatching { server.resetNetwork() }
+                                .onFailure { Log.w(TAG, "Network reset failed", it) }
+                        }
+                        delay(policy.delayMs)
+                    }
+                }
+            }
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to start/reload sing-box", e)
             val msg = friendlyErrorMessage(e)
@@ -261,6 +299,8 @@ class ZVpnService :
             )
         }
 
+        healthJob?.cancel()
+        healthJob = null
         unregisterIdleReceiver()
 
         val server = commandServer
@@ -427,7 +467,7 @@ class ZVpnService :
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
 
     override fun autoDetectInterfaceControl(fd: Int) {
-        protect(fd)
+        check(protect(fd)) { "无法将出站连接排除在 VPN 外" }
     }
 
     override fun openTun(options: TunOptions): Int {

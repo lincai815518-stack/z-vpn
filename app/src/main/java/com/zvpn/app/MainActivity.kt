@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import com.zvpn.app.core.LatencyResult
 import com.zvpn.app.core.LatencyTester
 import com.zvpn.app.model.ProxyNode
@@ -114,41 +115,42 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                fun testSingleNode(node: ProxyNode) {
-                    if (node.id in testingNodeIds) return
-                    testingNodeIds = testingNodeIds + node.id
-                    coroutineScope.launch {
-                        val isActiveConnected = vpnState.status == VpnStatus.CONNECTED &&
-                            (vpnState.activeNodeId == node.id || profileState.selectedNode?.id == node.id)
-                        val result = LatencyTester.measureNode(
-                            node = node,
-                            isActiveConnectedNode = isActiveConnected,
-                        )
-                        latencyMap = latencyMap + (node.id to result)
+                LaunchedEffect(vpnState.status, vpnState.activeNodeId) {
+                    latencyMap = emptyMap()
+                }
+
+                suspend fun measure(node: ProxyNode) {
+                    try {
+                        val before = VpnStateHolder.state.value
+                        val active = before.status == VpnStatus.CONNECTED && before.activeNodeId == node.id
+                        val result = LatencyTester.measureNode(node, active)
+                        val after = VpnStateHolder.state.value
+                        if (before.status == after.status && before.activeNodeId == after.activeNodeId &&
+                            before.connectedSinceMs == after.connectedSinceMs &&
+                            repo.state.value.nodes.any { it == node }
+                        ) latencyMap = latencyMap + (node.id to result)
+                    } finally {
                         testingNodeIds = testingNodeIds - node.id
                     }
                 }
 
+                fun testSingleNode(node: ProxyNode) {
+                    if (node.id in testingNodeIds) return
+                    testingNodeIds = testingNodeIds + node.id
+                    coroutineScope.launch { measure(node) }
+                }
+
                 fun testAllNodes() {
-                    val allNodes = profileState.nodes
-                    if (allNodes.isEmpty() || isTestingAll) return
+                    val nodes = profileState.nodes.filterNot { it.id in testingNodeIds }
+                    if (nodes.isEmpty() || isTestingAll) return
                     isTestingAll = true
-                    testingNodeIds = testingNodeIds + allNodes.map { it.id }
+                    testingNodeIds = testingNodeIds + nodes.map { it.id }
                     coroutineScope.launch {
-                        val jobs = allNodes.map { node ->
-                            async {
-                                val isActiveConnected = vpnState.status == VpnStatus.CONNECTED &&
-                                    (vpnState.activeNodeId == node.id || profileState.selectedNode?.id == node.id)
-                                val result = LatencyTester.measureNode(
-                                    node = node,
-                                    isActiveConnectedNode = isActiveConnected,
-                                )
-                                latencyMap = latencyMap + (node.id to result)
-                                testingNodeIds = testingNodeIds - node.id
-                            }
+                        try {
+                            nodes.map { async { measure(it) } }.awaitAll()
+                        } finally {
+                            isTestingAll = false
                         }
-                        jobs.awaitAll()
-                        isTestingAll = false
                     }
                 }
 

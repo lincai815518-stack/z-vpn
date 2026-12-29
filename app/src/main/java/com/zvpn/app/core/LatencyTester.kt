@@ -1,5 +1,7 @@
 package com.zvpn.app.core
 
+import android.net.NetworkCapabilities
+import com.zvpn.app.ZApplication
 import com.zvpn.app.model.ProxyNode
 import com.zvpn.app.vpn.DefaultNetworkMonitor
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +25,7 @@ object LatencyTester {
     private val PING_TIME_PATTERN = Pattern.compile("time=([0-9.]+)\\s*ms")
     private val PROXY_TEST_URLS = listOf(
         "https://www.gstatic.com/generate_204",
-        "http://cp.cloudflare.com/generate_204",
+        "https://cp.cloudflare.com/generate_204",
     )
 
     suspend fun measureNode(
@@ -41,13 +43,20 @@ object LatencyTester {
         }
     }
 
+    internal fun validProbe(code: Int) = code == HttpURLConnection.HTTP_NO_CONTENT
+
     private fun measureViaProxy(): LatencyResult {
+        val cm = ZApplication.connectivity
+        val vpn = cm.activeNetwork ?: return LatencyResult.Failure("无网络")
+        if (cm.getNetworkCapabilities(vpn)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) {
+            return LatencyResult.Failure("隧道未就绪")
+        }
         var lastError = "超时"
         for (urlStr in PROXY_TEST_URLS) {
             var conn: HttpURLConnection? = null
             try {
                 val startNs = System.nanoTime()
-                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                conn = (vpn.openConnection(URL(urlStr)) as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 3500
                     readTimeout = 3500
@@ -57,7 +66,7 @@ object LatencyTester {
                 }
                 val code = conn.responseCode
                 val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-                if (code in 200..399) {
+                if (validProbe(code) && cm.activeNetwork == vpn) {
                     return LatencyResult.Success(delayMs = elapsedMs, viaProxy = true)
                 }
                 lastError = "异常($code)"
@@ -85,35 +94,11 @@ object LatencyTester {
             return LatencyResult.Failure("解析失败")
         }
 
-        if (!preferIcmp && port in 1..65535) {
-            val tcpMs = runTcpPing(resolvedIp, port)
-            if (tcpMs != null) {
-                return LatencyResult.Success(delayMs = tcpMs, viaProxy = false)
-            }
-        }
-
-        // ICMP ping works well for WireGuard / Hysteria2 UDP servers
-        val icmpMs = runSystemPing(resolvedIp)
-        if (icmpMs != null) {
-            return LatencyResult.Success(delayMs = icmpMs, viaProxy = false)
-        }
-
-        // Fallback TCP probes for servers that drop ICMP
-        val fallbackPorts = buildList {
-            if (preferIcmp && port in 1..65535) add(port)
-            add(443)
-            add(80)
-            add(22)
-        }.distinct()
-
-        for (probePort in fallbackPorts) {
-            val tcpMs = runTcpPing(resolvedIp, probePort)
-            if (tcpMs != null) {
-                return LatencyResult.Success(delayMs = tcpMs, viaProxy = false)
-            }
-        }
-
-        return LatencyResult.Failure("超时")
+        // This measures host/port latency only. Never substitute unrelated TCP ports.
+        val ms = if (preferIcmp) runSystemPing(resolvedIp)
+            else if (port in 1..65535) runTcpPing(resolvedIp, port) else null
+        return if (ms != null) LatencyResult.Success(ms, viaProxy = false)
+            else LatencyResult.Failure(if (preferIcmp) "无回显" else "端口超时")
     }
 
     private fun runSystemPing(ip: String): Int? {

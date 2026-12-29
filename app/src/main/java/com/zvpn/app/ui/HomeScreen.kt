@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zvpn.app.vpn.Reachability
 import com.zvpn.app.core.LatencyResult
 import com.zvpn.app.data.AppProfileState
 import com.zvpn.app.model.ProxyMode
@@ -77,7 +78,7 @@ fun HomeScreen(
     val isSwitching = vpnState.status == VpnStatus.SWITCHING
     val isDisconnecting = vpnState.status == VpnStatus.DISCONNECTING
     val isBusy = isConnecting || isSwitching || isDisconnecting
-    val isActiveVisual = isConnected || isConnecting || isSwitching
+    val isActiveVisual = isConnected && vpnState.reachability == Reachability.ONLINE
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(isConnected, isSwitching, vpnState.connectedSinceMs) {
@@ -90,7 +91,7 @@ fun HomeScreen(
     }
 
     val statusAccent by animateColorAsState(
-        targetValue = if (isActiveVisual) ZColors.Green else ZColors.Red,
+        targetValue = if (isActiveVisual) ZColors.Green else if (isBusy || (isConnected && vpnState.reachability == Reachability.CHECKING)) ZColors.Amber else ZColors.Red,
         animationSpec = tween(260),
         label = "statusAccent",
     )
@@ -141,7 +142,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = when (vpnState.status) {
-                            VpnStatus.CONNECTED -> "保护中"
+                            VpnStatus.CONNECTED -> vpnState.reachability.label
                             VpnStatus.SWITCHING -> "切换中"
                             VpnStatus.CONNECTING -> "启动中"
                             VpnStatus.DISCONNECTING -> "关闭中"
@@ -181,7 +182,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = when (vpnState.status) {
-                    VpnStatus.CONNECTED -> "已启动 / 保护中"
+                    VpnStatus.CONNECTED -> "已启动 / ${vpnState.reachability.label}"
                     VpnStatus.SWITCHING -> vpnState.switchingMessage ?: "正在切换节点..."
                     VpnStatus.CONNECTING -> "正在启动..."
                     VpnStatus.DISCONNECTING -> "正在关闭..."
@@ -196,7 +197,7 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         val durationText = if ((isConnected || isSwitching) && vpnState.connectedSinceMs != null) {
-            "已连接 ${formatDuration((nowMs - vpnState.connectedSinceMs).coerceAtLeast(0L))}"
+            "已运行 ${formatDuration((nowMs - vpnState.connectedSinceMs).coerceAtLeast(0L))}"
         } else {
             "未连接"
         }
@@ -593,7 +594,7 @@ internal fun formatLatencyDisplay(result: LatencyResult): Pair<String, Color> = 
             result.delayMs <= 300 -> ZColors.Amber
             else -> ZColors.Red
         }
-        "${result.delayMs} ms" to color
+        (if (result.viaProxy) "联网" else "主机") + " ${result.delayMs} ms" to color
     }
 
     is LatencyResult.Failure -> result.reason to ZColors.Red

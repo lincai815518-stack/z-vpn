@@ -15,6 +15,7 @@ object WireGuardParser {
         }
 
         var section = ""
+        var seenPeer = false
         var suggestedName: String? = null
 
         var privateKey: String? = null
@@ -50,6 +51,10 @@ object WireGuardParser {
 
             if (noComment.startsWith("[") && noComment.endsWith("]")) {
                 section = noComment.substring(1, noComment.length - 1).trim().lowercase()
+                if (section == "peer") {
+                    if (seenPeer) return Result.failure(IllegalArgumentException("每个节点仅支持一个 [Peer]，请拆分后分别导入"))
+                    seenPeer = true
+                }
                 continue
             }
 
@@ -82,9 +87,10 @@ object WireGuardParser {
                     "allowedips" -> allowedIps += splitCsv(value).map(::normalizeCidr)
                     "persistentkeepalive" -> {
                         val keepalive = value.toIntOrNull()
-                        if (keepalive != null && keepalive >= 0) {
-                            persistentKeepalive = keepalive
+                        if (keepalive == null || keepalive !in 0..65535) {
+                            return Result.failure(IllegalArgumentException("PersistentKeepalive 应为 0 到 65535 秒"))
                         }
+                        persistentKeepalive = keepalive
                     }
                 }
             }
@@ -123,7 +129,7 @@ object WireGuardParser {
         }
 
         // Default keepalive to 25s if omitted so mobile NAT does not drop idle WireGuard sessions
-        val finalKeepalive = persistentKeepalive?.takeIf { it > 0 } ?: DEFAULT_KEEPALIVE
+        val finalKeepalive = persistentKeepalive ?: DEFAULT_KEEPALIVE
 
         return Result.success(
             WireGuardConfig(
